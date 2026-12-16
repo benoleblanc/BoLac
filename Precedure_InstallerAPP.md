@@ -36,6 +36,40 @@ c'est toujours BoLac et remplace simplement l'ancienne version — **tes
 trajets, waypoints et photos déjà enregistrés dans l'appli native restent
 intacts**, pas besoin de désinstaller entre deux versions.
 
+## Une seule exception : la version du 16 décembre 2026
+
+L'ancienne clé de signature a été perdue (disque C: effacé). Pour passer à la
+version du 16 décembre 2026, il faut donc **désinstaller une fois** l'ancienne
+application, ce qui efface ses données :
+
+1. Vérifie que la sauvegarde `.zip` existe dans OneDrive, sous
+   `Application web/BoLac-donnees/2026-12-16/`, et qu'aucun trajet n'a été
+   enregistré depuis.
+2. Désinstalle BoLac, puis installe `BoLac.apk` (étapes ci-dessus).
+3. Dans BoLac : **Sauvegarde → Choisir un fichier à importer**, et choisis le
+   `.zip`.
+
+## Sauvegarder ses données
+
+**Sauvegarde → Télécharger la sauvegarde (.zip)**, puis choisis **OneDrive** dans
+la fenêtre de partage. À faire après tes sorties : c'est la seule copie de tes
+trajets en dehors du téléphone.
+
+## Construire une nouvelle version (notes pour Claude)
+
+- **Clé de signature :** `Application web/BoLac-cle/` (hors du dépôt Git). Ne
+  jamais la remplacer ni la supprimer. La construction échoue volontairement si
+  elle est absente.
+- **Outils** (sur C:, à réinstaller s'ils disparaissent) : JDK 21 et SDK Android
+  (`platforms;android-36`, `build-tools;35.0.0` et `36.0.0`). Le chemin du SDK
+  va dans `android/local.properties` (`sdk.dir=...`).
+- **Commandes :** `npm run build`, puis `npx cap sync android`, puis
+  `gradlew.bat assembleDebug` dans `android/`, avec `JAVA_HOME` sur le JDK 21.
+- **Résultat :** `%LOCALAPPDATA%/BoLac-build/app/outputs/apk/debug/app-debug.apk`,
+  à copier sous `BoLac-app/BoLac.apk`.
+- **Version « debug » voulue :** elle permet de récupérer les données par câble
+  USB (adb, puis DevTools de la WebView) si la sauvegarde ne fonctionne pas.
+
 ## Petit rappel : PWA vs appli native
 
 Il y a deux façons d'avoir BoLac sur ton téléphone, et elles ne partagent

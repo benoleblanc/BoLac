@@ -1,5 +1,15 @@
 apply plugin: 'com.android.application'
 
+// Clé de signature de BoLac, gardée hors du dépôt Git. Toujours la même, pour
+// qu'une nouvelle version s'installe par-dessus l'ancienne sans effacer ses données.
+def fichierSignature = rootProject.file('../../BoLac-cle/signature.properties')
+if (!fichierSignature.exists()) {
+    // Échec volontaire : avec une autre clé, il faudrait désinstaller l'application.
+    throw new GradleException("Clé de signature introuvable : ${fichierSignature}")
+}
+def signature = new Properties()
+fichierSignature.withInputStream { signature.load(it) }
+
 android {
     namespace = "com.benoleblanc.bolac"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -14,6 +24,14 @@ android {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        debug {
+            storeFile new File(fichierSignature.parentFile, signature['storeFile'])
+            storePassword signature['storePassword']
+            keyAlias signature['keyAlias']
+            keyPassword signature['keyPassword']
         }
     }
     buildTypes {

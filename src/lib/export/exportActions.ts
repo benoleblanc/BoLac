@@ -16,19 +16,19 @@ export async function exportTripGpx(tripId: string): Promise<void> {
   ]);
 
   const gpx = buildGpx(trip, trackPoints, waypoints);
-  downloadBlob(new Blob([gpx], { type: 'application/gpx+xml' }), `${slugify(trip.name)}.gpx`);
+  await downloadBlob(new Blob([gpx], { type: 'application/gpx+xml' }), `${slugify(trip.name)}.gpx`);
 }
 
 /** Exporte tous les waypoints enregistrés (indépendamment des trajets) en GPX. */
 export async function exportAllWaypointsGpx(): Promise<void> {
   const waypoints = await db.waypoints.toArray();
   const gpx = buildWaypointsGpx(waypoints, 'Waypoints BoLac');
-  downloadBlob(new Blob([gpx], { type: 'application/gpx+xml' }), 'bolac-waypoints.gpx');
+  await downloadBlob(new Blob([gpx], { type: 'application/gpx+xml' }), 'bolac-waypoints.gpx');
 }
 
 /** Exporte la sauvegarde complète (tous les trajets, waypoints et photos) en une archive .zip. */
 export async function exportFullBackup(): Promise<void> {
   const blob = await buildFullBackupZip();
   const dateSuffix = new Date().toISOString().slice(0, 10);
-  downloadBlob(blob, `BoLac-sauvegarde-${dateSuffix}.zip`);
+  await downloadBlob(blob, `BoLac-sauvegarde-${dateSuffix}.zip`);
 }

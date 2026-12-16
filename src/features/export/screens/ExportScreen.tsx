@@ -6,6 +6,7 @@ import { exportTripGpx, exportAllWaypointsGpx, exportFullBackup } from '@/lib/ex
 import { importZipBackup } from '@/lib/import/importZipBackup';
 import { importGpxFile } from '@/lib/import/importGpxFile';
 import { formatDistanceKm } from '@/lib/format';
+import { isNativePlatform } from '@/lib/platform';
 
 function UploadIcon() {
   return (
@@ -73,14 +74,19 @@ export function ExportScreen() {
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const isNative = isNativePlatform();
 
   const visibleTrips = (trips ?? []).filter((trip) => trip.id !== activeTripId);
   const hasAnyData = visibleTrips.length > 0 || (waypointCount ?? 0) > 0;
 
   async function runExport(key: string, action: () => Promise<void>) {
     setBusyKey(key);
+    setExportError(null);
     try {
       await action();
+    } catch (err) {
+      setExportError(`Échec de l’export : ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusyKey(null);
     }
@@ -121,6 +127,11 @@ export function ExportScreen() {
 
   return (
     <div className="h-full overflow-y-auto p-3">
+      {exportError && (
+        <p role="alert" className="mb-3 px-1 text-sm text-red-600 dark:text-red-400">
+          {exportError}
+        </p>
+      )}
       <section>
         <h2 className="mb-2 px-1 text-sm font-semibold text-slate-500 dark:text-slate-400">
           Importer
@@ -133,7 +144,9 @@ export function ExportScreen() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".zip,.gpx"
+            // Android ne connaît pas le type .gpx et griserait ces fichiers : le
+            // format est de toute façon vérifié après la sélection.
+            accept={isNative ? undefined : '.zip,.gpx'}
             className="hidden"
             onChange={(e) => void handleFileSelected(e)}
           />
@@ -163,6 +176,7 @@ export function ExportScreen() {
           <p className="text-sm text-slate-600 dark:text-slate-300">
             Une archive .zip avec tous tes trajets (GPX), tes waypoints et tes photos — à déposer
             manuellement sur OneDrive ou ailleurs.
+            {isNative && ' Choisis OneDrive dans la fenêtre de partage qui s’ouvre.'}
           </p>
           <div className="mt-3">
             <ExportButton

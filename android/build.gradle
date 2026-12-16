@@ -17,6 +17,13 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// Compile hors de OneDrive : sa synchronisation verrouille les fichiers
+// intermédiaires et fait échouer la construction (AccessDeniedException).
+def dossierCompilation = new File(System.getenv('LOCALAPPDATA') ?: System.getProperty('java.io.tmpdir'), 'BoLac-build')
+allprojects {
+    layout.buildDirectory = new File(dossierCompilation, project.name)
+}
+
 allprojects {
     repositories {
         google()
