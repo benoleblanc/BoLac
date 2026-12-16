@@ -9,6 +9,7 @@ import type { RawFix } from '@/lib/geo/rawFix';
 import { startNativeBackgroundWatch, stopNativeBackgroundWatch } from '@/lib/geo/nativeBackgroundWatch';
 import { updateLiveStatsNotification, clearLiveStatsNotification } from '@/lib/geo/liveStatsNotification';
 import { formatDistanceKm, formatDuration, formatSpeedKmh } from '@/lib/format';
+import { recoverTripStats } from '@/lib/db/trips.repo';
 
 export type TrackingStatus = 'idle' | 'recording' | 'paused';
 
@@ -16,8 +17,8 @@ export type TrackingStatus = 'idle' | 'recording' | 'paused';
 const MAX_ACCEPTABLE_ACCURACY_M = 100;
 /** Vitesse jugée impossible pour canot/kayak/paddle : le point est rejeté (saut GPS). */
 const MAX_PLAUSIBLE_SPEED_MS = 12.5; // ~45 km/h
-/** Nombre de points bufferisés avant écriture en base, pour limiter la perte en cas de crash. */
-const FLUSH_EVERY_N_POINTS = 20;
+/** Délai entre deux sauvegardes automatiques (points + statistiques), pour limiter la perte si l'app est fermée. */
+const SAVE_INTERVAL_MS = 10_000;
 /**
  * Variation d'altitude (m) en dessous de laquelle on considère que c'est du
  * bruit GPS plutôt qu'un vrai changement d'élévation. Le GPS d'un téléphone
@@ -62,6 +63,8 @@ interface TrackingState {
   pauseRecording: () => void;
   resumeRecording: () => void;
   stopRecording: (finalName?: string) => Promise<void>;
+  /** Recharge un trajet interrompu (app fermée avant « Arrêter ») comme session en pause. */
+  restoreTrip: (tripId: string) => Promise<void>;
 }
 
 const initialState = {
@@ -119,12 +122,15 @@ let wakeLockSentinel: WakeLockSentinel | null = null;
  * démarrage d'un nouvel enregistrement.
  */
 let elevationBaselineM: number | null = null;
+let lastSaveAt = 0;
+/** Bloque les sauvegardes automatiques pendant l'arrêt, pour qu'elles n'écrasent pas le statut « completed ». */
+let isStopping = false;
 
-async function flushPoints(): Promise<void> {
-  if (unflushedPoints.length === 0) return;
-  const toFlush = unflushedPoints;
-  unflushedPoints = [];
-  await db.trackPoints.bulkAdd(toFlush);
+/** Évite d'afficher un trajet historique, un repère de recherche ou une zone hors ligne par-dessus la trace en cours. */
+function clearMapSelections(): void {
+  useMapStore.getState().setViewedTrip(null);
+  useMapStore.getState().setSearchResult(null);
+  useMapStore.getState().setViewedZone(null);
 }
 
 function stopWatch(): void {
@@ -186,6 +192,49 @@ function fromGeolocationPosition(position: GeolocationPosition): RawFix {
 }
 
 export const useTrackingStore = create<TrackingState>((set, get) => {
+  /**
+   * Écrit en base les points en attente et les statistiques courantes, dans
+   * une même transaction : la fiche du trajet reste cohérente avec sa trace
+   * même si l'app est fermée avant « Arrêter ».
+   */
+  async function saveProgress(): Promise<void> {
+    const state = get();
+    const { status, activeTripId, distanceMeters } = state;
+    if (status === 'idle' || !activeTripId) return;
+
+    const now = Date.now();
+    const durationMs = activeElapsedMs(state, now);
+    const toFlush = unflushedPoints;
+    unflushedPoints = [];
+    lastSaveAt = now;
+
+    try {
+      await db.transaction('rw', db.trips, db.trackPoints, async () => {
+        if (toFlush.length > 0) await db.trackPoints.bulkAdd(toFlush);
+        await db.trips.update(activeTripId, {
+          status,
+          distanceMeters,
+          durationMs,
+          avgSpeedKmh: durationMs > 0 ? (distanceMeters / (durationMs / 1000)) * 3.6 : 0,
+          elevationGainM: state.elevationGainM,
+          elevationLossM: state.elevationLossM,
+        });
+      });
+    } catch (err) {
+      unflushedPoints = [...toFlush, ...unflushedPoints]; // réessayés à la prochaine sauvegarde
+      throw err;
+    }
+  }
+
+  function autoSave(): void {
+    if (isStopping) return;
+    saveProgress().catch((err: unknown) => console.error('Sauvegarde du trajet impossible', err));
+  }
+
+  function autoSaveIfDue(): void {
+    if (Date.now() - lastSaveAt >= SAVE_INTERVAL_MS) autoSave();
+  }
+
   function handleFix(fix: RawFix): void {
     const state = get();
     if (state.status !== 'recording' || !state.activeTripId) return;
@@ -258,9 +307,8 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
     });
 
     unflushedPoints.push(point);
-    if (unflushedPoints.length >= FLUSH_EVERY_N_POINTS) {
-      void flushPoints();
-    }
+    // Déclenché aussi par les positions GPS : écran éteint, le minuteur peut être ralenti.
+    autoSaveIfDue();
   }
 
   function handlePositionError(error: GeolocationPositionError): void {
@@ -290,6 +338,7 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
       tickIntervalId = setInterval(() => {
         tickCount += 1;
         set((s) => ({ elapsedMs: activeElapsedMs(s, Date.now()) }));
+        autoSaveIfDue();
         // Une mise à jour toutes les 5 s suffit largement pour un affichage
         // au poignet, et évite de solliciter le système de notifications
         // à chaque tic d'une seconde.
@@ -352,6 +401,8 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
   // redemande dès qu'on redevient visible, tant que l'enregistrement est
   // toujours en cours. Sans objet sur natif (pas de wake lock demandé).
   document.addEventListener('visibilitychange', () => {
+    // Passage en arrière-plan : souvent le dernier moment avant que l'app soit fermée.
+    if (document.visibilityState === 'hidden') autoSave();
     if (!isNativePlatform() && document.visibilityState === 'visible' && get().status === 'recording') {
       void requestWakeLock();
     }
@@ -379,14 +430,11 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
       };
       await db.trips.add(trip);
 
-      // Évite d'afficher simultanément un trajet historique (ou un repère
-      // de recherche, ou une zone hors ligne consultée) et la trace en
-      // cours d'enregistrement sur la carte.
-      useMapStore.getState().setViewedTrip(null);
-      useMapStore.getState().setSearchResult(null);
-      useMapStore.getState().setViewedZone(null);
+      clearMapSelections();
 
       elevationBaselineM = null;
+      unflushedPoints = [];
+      lastSaveAt = 0;
       set({
         ...initialState,
         status: 'recording',
@@ -403,6 +451,7 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
       stopWatch();
       void releaseWakeLock();
       set((s) => ({ status: 'paused', pausedAt: now, elapsedMs: activeElapsedMs(s, now) }));
+      autoSave();
       if (isNativePlatform()) {
         const { title, body } = buildLiveStatsText(get());
         void updateLiveStatsNotification(title, body);
@@ -415,6 +464,7 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
         const pausedAccumMs = s.pausedAccumMs + (s.pausedAt !== null ? now - s.pausedAt : 0);
         return { status: 'recording', pausedAt: null, pausedAccumMs };
       });
+      autoSave();
       startWatch();
     },
 
@@ -422,27 +472,56 @@ export const useTrackingStore = create<TrackingState>((set, get) => {
       stopWatch();
       void releaseWakeLock();
       if (isNativePlatform()) void clearLiveStatsNotification();
-      await flushPoints();
 
-      const state = get();
-      const finalElapsedMs = activeElapsedMs(state, Date.now());
-      if (state.activeTripId) {
-        const endedAt = Date.now();
-        const avgSpeedKmh =
-          finalElapsedMs > 0 ? (state.distanceMeters / (finalElapsedMs / 1000)) * 3.6 : 0;
-        await db.trips.update(state.activeTripId, {
-          name: finalName ?? state.tripName,
-          endedAt,
-          distanceMeters: state.distanceMeters,
-          durationMs: finalElapsedMs,
-          avgSpeedKmh,
-          status: 'completed',
-          elevationGainM: state.elevationGainM,
-          elevationLossM: state.elevationLossM,
-        });
+      isStopping = true;
+      try {
+        await saveProgress();
+        const { activeTripId, tripName } = get();
+        if (activeTripId) {
+          await db.trips.update(activeTripId, {
+            name: finalName ?? tripName,
+            endedAt: Date.now(),
+            status: 'completed',
+          });
+        }
+        set({ ...initialState });
+      } finally {
+        isStopping = false;
       }
+    },
 
-      set({ ...initialState });
+    restoreTrip: async (tripId) => {
+      if (get().status !== 'idle') return;
+      await recoverTripStats(tripId);
+      const trip = await db.trips.get(tripId);
+      const points = await db.trackPoints.where('tripId').equals(tripId).sortBy('timestamp');
+      // Revérifié après les lectures : un enregistrement a pu démarrer entre-temps.
+      if (!trip || trip.status === 'completed' || get().status !== 'idle') return;
+
+      clearMapSelections();
+      // Pas de référence d'altitude ni de dernier point : l'écart entre
+      // l'interruption et la reprise n'est compté ni en distance ni en dénivelé.
+      elevationBaselineM = null;
+      unflushedPoints = [];
+
+      const now = Date.now();
+      set({
+        ...initialState,
+        status: 'paused',
+        activeTripId: tripId,
+        tripName: trip.name,
+        activityType: trip.activityType,
+        points,
+        distanceMeters: trip.distanceMeters,
+        avgSpeedMs: trip.avgSpeedKmh / 3.6,
+        elapsedMs: trip.durationMs,
+        elevationGainM: trip.elevationGainM,
+        elevationLossM: trip.elevationLossM,
+        // Horloge reconstituée pour que le temps écoulé reparte de la durée sauvegardée.
+        recordingStartedAt: now - trip.durationMs,
+        pausedAt: now,
+      });
+      autoSave();
     },
   };
 });

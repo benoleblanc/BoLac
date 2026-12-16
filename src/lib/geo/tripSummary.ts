@@ -23,8 +23,8 @@ export interface TripSummary {
 /**
  * Recalcule les statistiques d'un trajet (distance, durée, vitesse
  * moyenne, dénivelé) directement à partir de sa liste de points — utilisé
- * pour importer un fichier .gpx externe, qui n'a pas ces agrégats déjà
- * calculés (contrairement à une sauvegarde .zip BoLac, dont le
+ * pour récupérer un trajet interrompu et pour importer un fichier .gpx
+ * externe, qui n'a pas ces agrégats déjà calculés (contrairement à une sauvegarde .zip BoLac, dont le
  * metadata.json les contient déjà).
  */
 export function computeTripSummary(points: SummarizablePoint[]): TripSummary {

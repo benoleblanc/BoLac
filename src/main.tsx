@@ -4,6 +4,10 @@ import 'leaflet/dist/leaflet.css';
 import './index.css';
 import App from './App.tsx';
 import { isNativePlatform } from '@/lib/platform';
+import { recoverInterruptedTrips } from '@/lib/db/trips.repo';
+
+// Remplit les statistiques des trajets interrompus (app fermée avant « Arrêter »).
+recoverInterruptedTrips().catch((err: unknown) => console.error('Récupération des trajets impossible', err));
 
 // Le service worker (cache offline des assets applicatifs) n'a de sens
 // qu'en contexte web — dans la coquille native Capacitor, les assets sont

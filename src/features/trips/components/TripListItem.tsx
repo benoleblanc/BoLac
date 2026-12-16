@@ -4,7 +4,8 @@ import { ACTIVITY_LABELS } from '@/types/activity';
 import { formatDistanceKm, formatDuration, formatElevation, formatKmh } from '@/lib/format';
 import { useMapStore } from '@/stores/mapStore';
 import { useUiStore } from '@/stores/uiStore';
-import { deleteTrip, renameTrip } from '@/lib/db/trips.repo';
+import { completeInterruptedTrip, deleteTrip, renameTrip } from '@/lib/db/trips.repo';
+import { useTrackingStore } from '@/stores/trackingStore';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PhotoGallery } from '@/features/photos/components/PhotoGallery';
 
@@ -53,6 +54,10 @@ export function TripListItem({ trip }: { trip: Trip }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftName, setDraftName] = useState(trip.name);
+  const restoreTrip = useTrackingStore((s) => s.restoreTrip);
+  const isTracking = useTrackingStore((s) => s.status !== 'idle');
+  const [confirmingComplete, setConfirmingComplete] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   const startedLabel = dateFormatter.format(new Date(trip.startedAt ?? trip.createdAt));
 
@@ -68,6 +73,28 @@ export function TripListItem({ trip }: { trip: Trip }) {
     } finally {
       setIsDeleting(false);
       setConfirmingDelete(false);
+    }
+  }
+
+  async function handleResume() {
+    setIsUpdating(true);
+    try {
+      await restoreTrip(trip.id);
+      const lastPoint = useTrackingStore.getState().points.at(-1);
+      if (lastPoint) useMapStore.getState().setView([lastPoint.lat, lastPoint.lon], 15);
+      setActiveScreen('map');
+    } finally {
+      setIsUpdating(false);
+    }
+  }
+
+  async function handleConfirmComplete() {
+    setIsUpdating(true);
+    try {
+      await completeInterruptedTrip(trip.id);
+    } finally {
+      setIsUpdating(false);
+      setConfirmingComplete(false);
     }
   }
 
@@ -176,7 +203,45 @@ export function TripListItem({ trip }: { trip: Trip }) {
         </div>
       </dl>
 
+      {trip.status !== 'completed' && (
+        <div className="mt-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleResume()}
+              disabled={isTracking || isUpdating}
+              className="flex-1 rounded-full bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-700 disabled:opacity-50"
+            >
+              Reprendre
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingComplete(true)}
+              disabled={isUpdating}
+              className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              Terminer
+            </button>
+          </div>
+          {isTracking && (
+            <p className="mt-1 text-center text-xs text-slate-500 dark:text-slate-400">
+              Termine d’abord l’enregistrement en cours pour reprendre ce trajet.
+            </p>
+          )}
+        </div>
+      )}
+
       <PhotoGallery tripId={trip.id} />
+
+      <ConfirmDialog
+        open={confirmingComplete}
+        title="Terminer ce trajet ?"
+        message={`« ${trip.name} » sera marqué comme complété et ne pourra plus être repris.`}
+        confirmLabel="Terminer"
+        busy={isUpdating}
+        onConfirm={handleConfirmComplete}
+        onCancel={() => setConfirmingComplete(false)}
+      />
 
       <ConfirmDialog
         open={confirmingDelete}
