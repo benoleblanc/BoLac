@@ -29,15 +29,17 @@ export const BASE_LAYERS: Record<BaseLayerId, BaseLayerConfig> = {
     id: 'voyager',
     label: 'Standard (parcs, routes)',
     offlineCapable: false,
-    // CARTO plutôt que le serveur de tuiles OSM officiel : ce dernier bloque
-    // explicitement les usages tiers en dehors d'un trafic ponctuel (voir
-    // operations.osmfoundation.org/policies/tiles), constaté directement en
-    // testant — CARTO fournit un forfait gratuit prévu pour ce genre d'usage.
-    urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    // L'id 'voyager' est conservé (le choix de l'utilisateur est mémorisé sous
+    // ce nom). Ce fond était CARTO Voyager, qui exige désormais une clé d'API
+    // (tuiles filigranées « API KEY REQUIRED », constaté en décembre 2026).
+    // Le serveur de tuiles OSM officiel bloque les usages tiers (voir
+    // operations.osmfoundation.org/policies/tiles) : on utilise donc celui
+    // d'OpenStreetMap France, gratuit et sans clé, même rendu et mêmes données.
+    urlTemplate: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
     attribution:
-      '&copy; <a href="https://carto.com/attributions">CARTO</a>, données &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      '&copy; <a href="https://www.openstreetmap.fr">OpenStreetMap France</a>, données &copy; <a href="https://www.openstreetmap.org/copyright">les contributeurs d’OpenStreetMap</a>',
     maxZoom: 20,
-    subdomains: 'abcd',
+    subdomains: 'abc',
   },
   satellite: {
     id: 'satellite',
