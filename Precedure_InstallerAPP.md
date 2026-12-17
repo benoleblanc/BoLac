@@ -8,7 +8,7 @@ de BoLac sur ton téléphone Android, sans câble USB et sans aide.
 Le fichier s'appelle **`BoLac.apk`**, il se trouve dans le dossier :
 
 ```
-D:\OneDrive\Documents\Application web\BoLac\BoLac-app\BoLac.apk
+D:\OneDrive\Documents\Application web\BoLac\bolac-code\BoLac-app\BoLac.apk
 ```
 
 Ce dossier est synchronisé automatiquement par OneDrive — le fichier
@@ -19,7 +19,7 @@ est remplacé par la nouvelle version.
 ## Étapes d'installation (ou de mise à jour)
 
 1. Sur ton téléphone, ouvre l'appli **OneDrive**.
-2. Navigue vers **Documents → Application web → BoLac → BoLac-app**.
+2. Navigue vers **Documents → Application web → BoLac → bolac-code → BoLac-app**.
 3. Touche **BoLac.apk** (télécharge-le si OneDrive te le demande), puis
    touche **Ouvrir**.
 4. **La toute première fois seulement**, Android va probablement bloquer
@@ -43,7 +43,7 @@ version du 16 décembre 2026, il faut donc **désinstaller une fois** l'ancienne
 application, ce qui efface ses données :
 
 1. Vérifie que la sauvegarde `.zip` existe dans OneDrive, sous
-   `Application web/BoLac-donnees/2026-12-16/`, et qu'aucun trajet n'a été
+   `Application web/BoLac/BoLac-donnees/2026-12-16/`, et qu'aucun trajet n'a été
    enregistré depuis.
 2. Désinstalle BoLac, puis installe `BoLac.apk` (étapes ci-dessus).
 3. Dans BoLac : **Sauvegarde → Choisir un fichier à importer**, et choisis le
@@ -57,9 +57,14 @@ trajets en dehors du téléphone.
 
 ## Construire une nouvelle version (notes pour Claude)
 
-- **Clé de signature :** `Application web/BoLac-cle/` (hors du dépôt Git). Ne
-  jamais la remplacer ni la supprimer. La construction échoue volontairement si
-  elle est absente.
+- **Organisation des dossiers :** `Application web/BoLac/` contient trois
+  dossiers : `bolac-code/` (le code et le dépôt Git), `BoLac-cle/` (la clé de
+  signature) et `BoLac-donnees/` (copies de données privées). Ne jamais faire
+  `git init` dans `BoLac/` : seul `bolac-code/` est un dépôt.
+- **Clé de signature :** `Application web/BoLac/BoLac-cle/` (hors du dépôt Git).
+  `android/app/build.gradle` la cherche à `../../BoLac-cle/` depuis `android/`,
+  donc elle doit rester à côté de `bolac-code/`. Ne jamais la remplacer ni la
+  supprimer. La construction échoue volontairement si elle est absente.
 - **Outils** (sur C:, à réinstaller s'ils disparaissent) : JDK 21 et SDK Android
   (`platforms;android-36`, `build-tools;35.0.0` et `36.0.0`). Le chemin du SDK
   va dans `android/local.properties` (`sdk.dir=...`).
